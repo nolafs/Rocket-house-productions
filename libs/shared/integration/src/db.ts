@@ -20,8 +20,10 @@ const createPrismaClient = () => {
     }).$extends(withAccelerate());
   }
 
+  // Supabase's pooler/direct endpoints present a cert chain Node doesn't trust by default.
   const adapter = new PrismaPg({
     connectionString: url,
+    ssl: { rejectUnauthorized: false },
   });
 
   return new PrismaClient({

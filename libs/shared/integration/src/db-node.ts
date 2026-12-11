@@ -1,13 +1,19 @@
 /**
  * Prisma client for plain Node.js environments (e.g. Netlify scheduled functions).
  *
- * No `server-only` guard (throws in non-Next.js runtimes) and no PrismaPg
- * adapter import (uses import.meta.url which esbuild bundles as undefined in CJS).
- * Always connects via Prisma Accelerate — DATABASE_URL must be a prisma:// URL.
+ * Identical to db.ts but without the `server-only` guard, which throws in
+ * non-Next.js runtimes. Import this alias from serverless/scheduled functions;
+ * use @rocket-house-productions/integration/db everywhere else.
+ *
+ * PrismaPg pulls in `pg` -> `pg-cloudflare`, which uses `import.meta.url` and
+ * breaks under Netlify's esbuild CJS function bundling (fileURLToPath error).
+ * netlify.toml marks those packages as external_node_modules so esbuild leaves
+ * them as plain require() calls instead of bundling/transforming them.
  */
 
 import { PrismaClient } from '@rocket-house-productions/prisma-client';
 import { withAccelerate } from '@prisma/extension-accelerate';
+import { PrismaPg } from '@prisma/adapter-pg';
 
 const createPrismaClient = () => {
   const url = process.env.DATABASE_URL;
@@ -18,8 +24,21 @@ const createPrismaClient = () => {
 
   const log = process.env.NODE_ENV === 'development' ? (['query', 'error', 'warn'] as const) : (['error'] as const);
 
+  if (url.startsWith('prisma://') || url.startsWith('prisma+postgres://')) {
+    return new PrismaClient({
+      accelerateUrl: url,
+      log: [...log],
+    }).$extends(withAccelerate());
+  }
+
+  // Supabase's pooler/direct endpoints present a cert chain Node doesn't trust by default.
+  const adapter = new PrismaPg({
+    connectionString: url,
+    ssl: { rejectUnauthorized: false },
+  });
+
   return new PrismaClient({
-    accelerateUrl: url,
+    adapter,
     log: [...log],
   }).$extends(withAccelerate());
 };
